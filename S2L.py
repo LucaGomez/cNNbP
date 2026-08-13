@@ -14,23 +14,23 @@ import os
 import random
 import pickle
 
-from model_UNet import UNetL
-from model_LV3net import CMBFSCNN_lv3_2o
 from training_tools import custom_loss
+from diag_train_tools import grad_norm, hessian_vector_product, max_hessian_eigenvalue, min_hessian_eigenvalue
 '''Training parameters
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 '''
-Unt = True
+Unt = False
+UntBN = True
 Lv3 = False
-batch_size = 2
-iteration_n = 250
+batch_size = 32
+iteration_n = 20000
 repeat_n = 3
 lr = 1e-3
 l_def = 1
 l_fft = 1
 amount_lr = 4
-depth = 4
-filts = 64
+depth = 5
+filts = 128
 '''Read the parameters of the simulation from the pickle file generated in S1.
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 '''
@@ -53,19 +53,26 @@ random.seed(7)
 '''%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 '''
 
-
 '''Defines the network architecture.
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 '''
 if Unt:
+    from model_UNet import UNetL
     net = UNetL(num_classes=2,in_channels=2*len(freqs),depth=depth,start_filts=filts,
           up_mode='transpose',merge_mode='concat')
+if UntBN:
+    from model_UNetBN import UNetLBN
+    net = UNetLBN(num_classes=2,in_channels=2*len(freqs),depth=depth,start_filts=filts,
+          merge_mode='concat')
 if Lv3:
+    from model_LV3net import CMBFSCNN_lv3_2o
     net = CMBFSCNN_lv3_2o(in_channels = 2*len(freqs), out_channels = 2, n_feats = filts)
 
 device = torch.device("cuda:{}".format(0) if torch.cuda.is_available() else "cpu")
 net = net.to(device)
 print(device)
+n_params = sum(p.numel() for p in net.parameters() if p.requires_grad)
+print(f"Trainable parameters: {n_params}")
 '''%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 '''
 
@@ -85,6 +92,7 @@ loss_t_fft = []
 loss_valid = []
 loss_v_def = []
 loss_v_fft = []
+norm = []
 it_pts = np.linspace(0,iteration_n,amount_lr+1,dtype=int)
 ch_pts = it_pts[1:-1]
 '''Execute the training.
@@ -121,11 +129,16 @@ for iteration in tqdm(range(1, iteration_n+1)):
         input_maps = torch.stack(input_maps, dim=0)
         input_maps = input_maps.to(torch.float32)
         target_maps = torch.stack(target_maps, dim=0)
-        input_maps, target_maps = input_maps.to(device), target_maps.to(device)
+        #input_maps, target_maps = input_maps.to(device), target_maps.to(device)
+        input_maps  = input_maps.to(device, dtype=torch.float32)
+        target_maps = target_maps.to(device, dtype=torch.float32)
+
         
         pred = net(input_maps).squeeze()
         loss_def,loss_fft, = custom_loss(pred, target_maps,l_def, l_fft)
+
         loss = loss_def+loss_fft
+
         loss_train.append(loss.item())
         
         loss_t_def.append(loss_def.item())
@@ -133,16 +146,22 @@ for iteration in tqdm(range(1, iteration_n+1)):
 
         optimizer.zero_grad()
         loss.backward()
+        gn = grad_norm(net)
+        norm.append(gn)
         optimizer.step()
 
     #scheduler.step(loss)
+    #if iteration in ch_pts:
+    #    lr = lr * 1e-1
+    #    optimizer.param_groups[0]['lr'] = lr
+    #    print('New learning rate = '+str(optimizer.param_groups[0]['lr']))
         
     map_nums = np.random.choice(num_valid, batch_size, replace=False)
     input_maps = []
     target_maps = []
     facts = []
     for i in range(batch_size):
-        data = np.load(str(map_nums[i]) + 'tr.npz')
+        data = np.load(str(map_nums[i]) + 'vl.npz')
         box_cont = data['freq_cont_conv_block_qu']
         box_cmb = data['block_cmb_conv_qu']
         fact = data['fact']
@@ -159,32 +178,67 @@ for iteration in tqdm(range(1, iteration_n+1)):
     input_maps = input_maps.to(torch.float32)
     target_maps = torch.stack(target_maps, dim=0)
     input_maps,target_maps = input_maps.to(device), target_maps.to(device)
-    pred = net(input_maps).squeeze()
-    loss_def,loss_fft = custom_loss(pred, target_maps,l_def, l_fft)
-    loss_val = loss_def+loss_fft
-    
+
+    net.eval()
+    with torch.no_grad():
+        pred = net(input_maps).squeeze()
+        loss_def,loss_fft = custom_loss(pred, target_maps,l_def, l_fft)
+        loss_val = loss_def+loss_fft
+    net.train()
+
     if loss_val.item() < best_loss:
         best_loss = loss_val.item()
         os.chdir('../Results')
         torch.save(net.state_dict(), best_model_path)
-        print('saved')
         os.chdir('..')
         os.chdir(folder_name)
     for i in range(repeat_n):
         loss_valid.append(loss_val.item())
-    
+
         loss_v_def.append(loss_def.item())
         loss_v_fft.append(loss_fft.item())
-        
+os.chdir('../Results')
+net.load_state_dict(torch.load(best_model_path, map_location=device))
+net.eval()
+
+map_nums = np.random.choice(num_valid, batch_size, replace=False)
+input_maps = []
+target_maps = []
+os.chdir('..')
+os.chdir(folder_name)
+for i in range(batch_size):
+    data = np.load(str(map_nums[i]) + 'vl.npz')
+    box_cont = data['freq_cont_conv_block_qu']
+    box_cmb = data['block_cmb_conv_qu']
+    inp = torch.cat((torch.tensor(box_cont[:,0]),
+                     torch.tensor(box_cont[:,1])), dim=0)
+    tar = torch.stack((torch.tensor(box_cmb[0]),
+                       torch.tensor(box_cmb[1])), dim=0)
+    input_maps.append(inp)
+    target_maps.append(tar)
+os.chdir('..')
+input_maps = torch.stack(input_maps).to(device, dtype=torch.float32)
+target_maps = torch.stack(target_maps).to(device, dtype=torch.float32)
+
+pred = net(input_maps).squeeze()
+loss_def, loss_fft = custom_loss(pred, target_maps, l_def, l_fft)
+loss_hess = loss_def + loss_fft
+
+lambda_max = max_hessian_eigenvalue(net, loss_hess)
+lambda_min = min_hessian_eigenvalue(net, loss_hess)
+
+
 print('First loss')
 print(loss_train[0])
 print('Last loss')
 print(loss_train[-1])    
-
-os.chdir('../Results')
+print('Best loss')
+print(best_loss)
+os.chdir('Results')
 plt.figure()
 plt.plot(loss_train, label = 'Train')
 plt.plot(loss_valid, label = 'Valid')
+plt.plot(norm, label = 'Grad Norm')
 '''
 for k in ch_pts:
     plt.axvline(repeat_n*k, linestyle = 'dotted', color = 'g')
@@ -208,6 +262,17 @@ plt.title('Def wgt = '+str(l_def)+' -- FFT wgt = '+str(l_fft))
 plt.legend(fontsize=8)
 plt.savefig('component_loss_'+str(dust_model)+str(sync_model)+'.png')
 plt.show()
+
+np.savez(
+    'training_diagnostics_'+str(dust_model)+str(sync_model)+'.npz',
+    loss_train=np.array(loss_train),
+    loss_valid=np.array(loss_valid),
+    grad_norms=np.array(norm),
+    lambda_max=lambda_max,
+    lambda_min=lambda_min,
+    n_params=n_params
+)
+
 os.chdir('..')
 '''Edit the dictionary to save the training parameters
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
