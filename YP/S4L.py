@@ -1,3 +1,4 @@
+
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
@@ -17,6 +18,7 @@ import torch
 
 from simulation import block_upgrade
 from model_UNet import UNetL
+from model_UNetBN import UNetLBN
 from model_LV3net import CMBFSCNN_lv3_2o
 from nah_master import nah_master
 from spherical import blockPlane2sphere_mult
@@ -24,8 +26,8 @@ from spherical import blockPlane2sphere_mult
 '''Read the parameters of the simulation from the pickle file generated in S1.
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 '''
-with open('sim_params.pkl', 'rb') as archivo:
-    sim_params = pickle.load(archivo)
+with open('sim_params.pkl', 'rb') as fh:
+    sim_params = pickle.load(fh)
 nside =      sim_params['nside']
 freqs =      sim_params['freqs']
 out_freq_i = sim_params['out_freq_i']
@@ -35,15 +37,16 @@ sync_model = sim_params['sync']
 nlb =        sim_params['nlb']
 num_train =  sim_params['num_train']
 num_valid =  sim_params['num_valid']
-Unt =        True #sim_params['Unt']
-Lv3 =        False #sim_params['Lv3']
+Unt =        False #sim_params['Unt']
+Lv3 =        True #sim_params['Lv3']
+UntBN =      False
 r =          sim_params['r']
-depth =      sim_params['depth']
-filts =      sim_params['filts']
-num_test =   sim_params['num_test']
-#num_test = 50
+depth =      5 #sim_params['depth']
+filts =      128 #sim_params['filts']
+#num_test =   sim_params['num_test']
+num_test = 300
 rad_max =    sim_params['rad_max']
-YP =         False #sim_params['YP']
+YP =         True #sim_params['YP']
 print(dust_model)
 lmax = 3*nside-1
 lmin = np.pi/np.radians(rad_max)
@@ -60,6 +63,10 @@ random.seed(7)
 if Unt:
     net = UNetL(num_classes=2,in_channels=2*len(freqs),depth=depth,start_filts=filts,
           up_mode='transpose',merge_mode='concat')
+if UntBN:
+    from model_UNetBN import UNetLBN
+    net = UNetLBN(num_classes=2,in_channels=2*len(freqs),depth=depth,start_filts=filts,
+          merge_mode='concat')
 if Lv3:
     net = CMBFSCNN_lv3_2o(in_channels = 2*len(freqs), out_channels = 2, n_feats = filts)
 
@@ -74,11 +81,8 @@ tools = np.load('tools.npy')
 #%%
 '''This part can be used to test a network without the training
 '''
-model_path = "unet_model_"+str(dust_model)+str(sync_model)+".pth"
-#model_path = "unet_model_"+dust_model+sync_model+".pth"
-#model_path = "unet_d11.pth"
-#model_path = 'unet_model_d1s2.pth'
-#model_path = 'unet_patch12.pth'
+#model_path = "unet_model_"+str(dust_model)+str(sync_model)+".pth"
+model_path = "LV3_YP_try.pth"
 net.load_state_dict(torch.load(model_path))
 net.eval()
 
@@ -140,14 +144,14 @@ for j in tqdm(range(num_test)):
     
     fig, axes = plt.subplots(2, 3, figsize=(10, 6))
 
-    # Iterar sobre los ejes y las imágenes
+    # Loop over axes and images
     for i, (ax, img) in enumerate(zip(axes.ravel(), images), 1):
         im = ax.imshow(img, cmap='viridis')  # Mostrar imagen
-        ax.set_title(names[i-1])  # Agregar título
+        ax.set_title(names[i-1])
         ax.axis('off')  # Ocultar ejes
         fig.colorbar(im, ax=ax, fraction=0.046, pad=0.04)  # Agregar barra de color
         
-    plt.tight_layout()  # Ajustar espacios
+    plt.tight_layout()
     plt.savefig('Maps_'+str(j)+'.png')
     plt.show()
     plt.close()
@@ -178,16 +182,16 @@ for j in tqdm(range(num_test)):
     os.chdir('..')
     
     cmb_block_rec = block_upgrade(rec, tools, nside)
-    cmb_block_res = block_upgrade(res, tools, nside)
+    #cmb_block_res = block_upgrade(res, tools, nside)
     
     sp_rec_q = blockPlane2sphere_mult(cmb_block_rec[0], nside=nside, block_n='block_11')
     sp_rec_u = blockPlane2sphere_mult(cmb_block_rec[1], nside=nside, block_n='block_11')
     
-    sp_res_q = blockPlane2sphere_mult(cmb_block_res[0], nside=nside, block_n='block_11')
-    sp_res_u = blockPlane2sphere_mult(cmb_block_res[1], nside=nside, block_n='block_11')
+    #sp_res_q = blockPlane2sphere_mult(cmb_block_res[0], nside=nside, block_n='block_11')
+    #sp_res_u = blockPlane2sphere_mult(cmb_block_res[1], nside=nside, block_n='block_11')
     
     mp_qu_rec = [sp_rec_q,sp_rec_u]
-    mp_qu_res = [sp_res_q,sp_res_u]
+    #mp_qu_res = [sp_res_q,sp_res_u]
     
     os.chdir('Cls_est')
 
@@ -199,6 +203,7 @@ for j in tqdm(range(num_test)):
     
     #clee_res = clsn_res[0]
     #clbb_res = clsn_res[3]
+    
     '''
     plt.figure()
     plt.scatter(ll, clee_res, marker = '.', color = 'g', label = 'EE res')
@@ -230,10 +235,10 @@ for j in tqdm(range(num_test)):
     EE_dif_spec.append(dif_E)
     BB_dif_spec.append(dif_B)
 
-    # Crear figura con 1 fila y 2 columnas
+    # Figure with one row and two columns
     fig, axes = plt.subplots(1, 2, figsize=(10, 4))
 
-    # Graficar la primera función
+    # First panel
     #axes[0].plot(ell,ClEE, label = 'EE camb')
     axes[0].scatter(ll, clee_tar, marker = '.', color = 'g', label = 'EE tar')
     axes[0].scatter(ll, clee_rec, marker = '.', color = 'r', label = 'EE rec')
@@ -241,29 +246,29 @@ for j in tqdm(range(num_test)):
     axes[0].set_xlabel(r'$\ell$')
     axes[0].set_ylabel(r'$C_\ell^{EE}(\mu K^2)$')
     axes[0].set_yscale('log')
-    #axes[0].set_xscale('log')
-    axes[0].set_xlim(50,250)
+    axes[0].set_xscale('log')
+    axes[0].set_xlim(lmin,lmax)
     axes[0].legend()
     axes[0].grid(True)
 
-    # Graficar la segunda función
+    # Second panel
     axes[1].scatter(ll,dif_E, marker = '.')
     axes[1].set_title(r"% diff: $C_\ell^{\rm EE-tar}--C_\ell^{\rm EE-rec}$")
     axes[1].set_xlabel(r'$\ell$')
     axes[1].set_ylabel(r'err%($C_\ell^{\rm EE})$')
     axes[1].set_yscale('log')
-    #axes[1].set_xscale('log')
-    axes[1].set_xlim(50,250)
+    axes[1].set_xscale('log')
+    axes[1].set_xlim(lmin,lmax)
     axes[1].grid(True)
 
-    plt.tight_layout()  # Ajustar espacios
+    plt.tight_layout()
     plt.savefig('Cls_E_'+str(j)+'.png')
     plt.show()
     plt.close()
     
     fig, axes = plt.subplots(1, 2, figsize=(10, 4))
 
-    # Graficar la primera función
+    # First panel
    #axes[0].plot(ell,ClBB, label = 'BB camb')
     axes[0].scatter(ll, clbb_tar, marker = '.', color = 'g', label = 'BB tar')
     axes[0].scatter(ll, clbb_rec, marker = '.', color = 'r', label = 'BB rec')
@@ -276,7 +281,7 @@ for j in tqdm(range(num_test)):
     axes[0].legend()
     axes[0].grid(True)
 
-    # Graficar la segunda función
+    # Second panel
     axes[1].scatter(ll,dif_B, marker = '.')
     axes[1].set_title(r"% diff: $C_\ell^{\rm BB-tar}--C_\ell^{\rm BB-rec}$")
     axes[1].set_xlabel(r'$\ell$')
@@ -286,7 +291,7 @@ for j in tqdm(range(num_test)):
     axes[1].set_xlim(lmin,lmax)
     axes[1].grid(True)
 
-    plt.tight_layout()  # Ajustar espacios
+    plt.tight_layout()
     plt.savefig('Cls_B_'+str(j)+'.png')
     plt.show()
     plt.close()
@@ -332,14 +337,14 @@ Cls_BB_tru = np.array(Cls_BB_tru)
 plt.errorbar(
     ll, EE_dif_mean, 
     yerr=EE_dif_err,  # Barras de error
-    fmt='o',               # Formato del marcador (círculo)
-    markersize=.5,          # Tamaño del marcador
-    capsize=5,             # Tamaño de las tapas de error
+    fmt='o',               # marker format (circle)
+    markersize=.5,          # marker size
+    capsize=5,             # error bar cap size
     capthick=1.5,          # Grosor de las tapas de error
     ecolor='red',          # Color de las barras de error
-    markerfacecolor='blue', # Color interno del marcador
-    markeredgecolor='black', # Color del borde del marcador
-    linestyle='None'       # Sin líneas conectando puntos
+    markerfacecolor='blue', # marker face colour
+    markeredgecolor='black', # marker edge colour
+    linestyle='None'       # no connecting lines
 )
 plt.title('EE')
 plt.xlabel(r'$\ell$', fontsize=12)
@@ -347,25 +352,25 @@ plt.ylabel('<%diff>', fontsize=12)
 plt.yscale('log')
 plt.xlim(lmin,lmax)
 
-# Ajustar el estilo del grid
+# Grid style
 plt.grid(True, linestyle='--', alpha=0.7)
 plt.savefig('EE_avg.png')
 
-# Mostrar el gráfico
+# Show the figure
 plt.show()
 plt.close()
 
 plt.errorbar(
     ll, BB_dif_mean, 
     yerr=BB_dif_err,  # Barras de error
-    fmt='o',               # Formato del marcador (círculo)
-    markersize=.5,          # Tamaño del marcador
-    capsize=5,             # Tamaño de las tapas de error
+    fmt='o',               # marker format (circle)
+    markersize=.5,          # marker size
+    capsize=5,             # error bar cap size
     capthick=1.5,          # Grosor de las tapas de error
     ecolor='red',          # Color de las barras de error
-    markerfacecolor='blue', # Color interno del marcador
-    markeredgecolor='black', # Color del borde del marcador
-    linestyle='None'       # Sin líneas conectando puntos
+    markerfacecolor='blue', # marker face colour
+    markeredgecolor='black', # marker edge colour
+    linestyle='None'       # no connecting lines
 )
 plt.title('BB')
 plt.xlabel(r'$\ell$', fontsize=12)
@@ -373,10 +378,10 @@ plt.ylabel('<%diff>', fontsize=12)
 plt.yscale('log')
 plt.xlim(lmin,lmax)
 
-# Ajustar el estilo del grid
+# Grid style
 plt.grid(True, linestyle='--', alpha=0.7)
 plt.savefig('BB_avg.png')
-# Mostrar el gráfico
+# Show the figure
 plt.show()
 plt.close()
 

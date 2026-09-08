@@ -21,8 +21,8 @@ from simulation import Cls_gen,params,coverage_map,reduct_tools_from_coverage,fr
 '''Read the parameters of the simulation from the pickle file generated in S1.
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 '''
-with open('sim_params.pkl', 'rb') as archivo:
-    sim_params = pickle.load(archivo)
+with open('sim_params.pkl', 'rb') as fh:
+    sim_params = pickle.load(fh)
 nside =      sim_params['nside']
 freqs =      sim_params['freqs']
 out_freq_i = sim_params['out_freq_i']
@@ -30,10 +30,12 @@ beams =      sim_params['beams']
 sens =       sim_params['sens']
 lks =        sim_params['lks']
 aks =        sim_params['aks']
-dust_model = sim_params['dust']
-sync_model = sim_params['sync']
-custom =     sim_params['custom_foreg']
-manual =     sim_params['manual:foreg']
+dust_model = 'd1' #sim_params['dust']
+sync_model = 's2' #sim_params['sync']
+print(dust_model)
+print(sync_model)
+custom =     False #sim_params['custom_foreg']
+manual =     True
 num_train =  sim_params['num_train']
 num_valid =  sim_params['num_valid']
 r =          sim_params['r']
@@ -48,7 +50,7 @@ lmax =       sim_params['lmax']
 lmin =       sim_params['lmin']
 YP =         False #sim_params['YP']
 data_dir =   '/n/holylabs/LABS/protopapas_lab/Users/lgomez/rep/LR/256/FYP/noiseless/' #sim_params['data_dir']
-num_test = 5
+num_test = 300
 if YP:
     folder_name = 'ForegYP'
 if not YP:
@@ -62,9 +64,11 @@ random.seed(7)
 pars = params()
 Cls, ell = Cls_gen(pars, r, lmax)
 coverage = coverage_map(nside,cent_vec,rad_std,rad_max,rad_num,max_hit)
+coverage[coverage!=hp.UNSEEN]=1
 tools = reduct_tools_from_coverage(coverage)
 mask = np.ones(hp.nside2npix(nside))
 mask[coverage==hp.UNSEEN] = 0
+print(np.mean(mask)*100)
 mask = nmt.mask_apodization(mask, aposize=ap, apotype="Smooth")
 os.chdir('Results')
 np.save('mask.npy',mask)
@@ -86,7 +90,8 @@ for j in tqdm(range(num_test)):
                                                                          beams,sens,lks,aks,
                                                                          coverage,tools,dust_model,
                                                                          sync_model,lmax,lmin,Cls,
-                                                                         custom_foreg=custom,manual=manual)
+                                                                         custom_foreg=custom,
+                                                                         manual = manual)
     if YP:
         box_cont, box_cmb, fact, fgmaps, ilcmaps = frequency_blocks_test_YP(nside,freqs,out_freq_i,beams,sens,
                                                                             lks,aks,coverage,tools,lmax,lmin,

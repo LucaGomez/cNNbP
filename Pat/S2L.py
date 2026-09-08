@@ -20,8 +20,8 @@ from diag_train_tools import grad_norm, hessian_vector_product, max_hessian_eige
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 '''
 Unt = False
-UntBN = True
-Lv3 = False
+UntBN = False
+Lv3 = True
 batch_size = 32
 iteration_n = 20000
 repeat_n = 3
@@ -34,8 +34,8 @@ filts = 128
 '''Read the parameters of the simulation from the pickle file generated in S1.
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 '''
-with open('sim_params.pkl', 'rb') as archivo:
-    sim_params = pickle.load(archivo)
+with open('sim_params.pkl', 'rb') as fh:
+    sim_params = pickle.load(fh)
 nside =      sim_params['nside']
 freqs =      sim_params['freqs']
 dust_model = sim_params['dust']
@@ -178,14 +178,10 @@ for iteration in tqdm(range(1, iteration_n+1)):
     input_maps = input_maps.to(torch.float32)
     target_maps = torch.stack(target_maps, dim=0)
     input_maps,target_maps = input_maps.to(device), target_maps.to(device)
-
-    net.eval()
-    with torch.no_grad():
-        pred = net(input_maps).squeeze()
-        loss_def,loss_fft = custom_loss(pred, target_maps,l_def, l_fft)
-        loss_val = loss_def+loss_fft
-    net.train()
-
+    pred = net(input_maps).squeeze()
+    loss_def,loss_fft = custom_loss(pred, target_maps,l_def, l_fft)
+    loss_val = loss_def+loss_fft
+    
     if loss_val.item() < best_loss:
         best_loss = loss_val.item()
         os.chdir('../Results')
@@ -194,7 +190,7 @@ for iteration in tqdm(range(1, iteration_n+1)):
         os.chdir(folder_name)
     for i in range(repeat_n):
         loss_valid.append(loss_val.item())
-
+    
         loss_v_def.append(loss_def.item())
         loss_v_fft.append(loss_fft.item())
 os.chdir('../Results')
@@ -207,7 +203,7 @@ target_maps = []
 os.chdir('..')
 os.chdir(folder_name)
 for i in range(batch_size):
-    data = np.load(str(map_nums[i]) + 'vl.npz')
+    data = np.load(str(map_nums[i]) + 'tr.npz')
     box_cont = data['freq_cont_conv_block_qu']
     box_cmb = data['block_cmb_conv_qu']
     inp = torch.cat((torch.tensor(box_cont[:,0]),

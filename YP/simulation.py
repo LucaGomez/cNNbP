@@ -86,7 +86,7 @@ def lensed_cmb_from_spectra(Cls,nside):
 def pysm_sky(nside,model):
     file_name = model + ".cfg"
     os.chdir('..')
-    data = toml.load(file_name)  # o .toml si preferís
+    data = toml.load(file_name)
     os.chdir(model)
     #Only for d11s6
     if model == 'd11s6':
@@ -102,7 +102,7 @@ def pysm_sky(nside,model):
 def pysm_sky_test(nside,model):
     file_name = model + ".cfg"
     os.chdir('../..')
-    data = toml.load(file_name)  # o .toml si preferís
+    data = toml.load(file_name)
     os.chdir('Results/Test_set')
     #Only for d11s6
     if model == 'd11s6':
@@ -114,12 +114,8 @@ def pysm_sky_test(nside,model):
     else:
         print('This model is not available yet.')
     return sky
-
-def map_rotator(orig_map,lon,lat):
-    rot = hp.Rotator(deg=True, rot=[lon, lat, 0])
-    return rot.rotate_map_pixel(orig_map)
     
-def freq_foreg_maps(nside,freqs,dust_model,sync_model,mask_bl,custom,manual):
+def freq_foreg_maps(nside,freqs,dust_model,sync_model,custom):
     
     foreg_maps = []
     if not custom:
@@ -130,35 +126,17 @@ def freq_foreg_maps(nside,freqs,dust_model,sync_model,mask_bl,custom,manual):
     if custom:
         model = dust_model + sync_model
         sky = pysm_sky(nside,model)
-    #
-    if manual!=0:
-        map_test = sky.get_emission(220 * u.GHz)
-        map_test = map_test.to(u.uK_CMB, equivalencies=u.cmb_equivalencies(220*u.GHz))
-        map_test_q = map_test.value[1]
-        test_number = 0
-        while test_number == 0:
-            lon = np.random.uniform(0, 360)
-            lat = np.random.uniform(-90, 90)
-            rot_map_q = map_rotator(map_test_q,lon,lat)
-            plane_cont_conv_q = sphere2piecePlane(rot_map_q, nside=nside)
-            blocks_cont_conv_q = piecePlane2blocks(plane_cont_conv_q, nside=nside)
-            block_q = blocks_cont_conv_q['block_11']*mask_bl
-            if np.max(block_q)<manual: 
-                test_number += 1
         
     for i in range(len(freqs)):
         map_sky = sky.get_emission(freqs[i] * u.GHz)
         map_sky = map_sky.to(u.uK_CMB, equivalencies=u.cmb_equivalencies(freqs[i]*u.GHz))
         map_foreg_q = map_sky.value[1]
         map_foreg_u = map_sky.value[2]
-        if manual:
-            map_foreg_q = map_rotator(map_foreg_q,lon,lat)
-            map_foreg_u = map_rotator(map_foreg_u,lon,lat)
         foreg_maps.append([map_foreg_q,map_foreg_u])
         
     return np.array(foreg_maps)
 
-def freq_foreg_maps_test(nside,freqs,dust_model,sync_model,mask_bl,custom,manual):
+def freq_foreg_maps_test(nside,freqs,dust_model,sync_model,custom):
     
     foreg_maps = []
     if not custom:
@@ -169,21 +147,6 @@ def freq_foreg_maps_test(nside,freqs,dust_model,sync_model,mask_bl,custom,manual
     if custom:
         model = dust_model + sync_model
         sky = pysm_sky_test(nside,model)
-    
-    if manual!=0:
-        map_test = sky.get_emission(220 * u.GHz)
-        map_test = map_test.to(u.uK_CMB, equivalencies=u.cmb_equivalencies(220*u.GHz))
-        map_test_q = map_test.value[1]
-        test_number = 0
-        while test_number == 0:
-            lon = np.random.uniform(0, 360)
-            lat = np.random.uniform(-90, 90)
-            rot_map_q = map_rotator(map_test_q,lon,lat)
-            plane_cont_conv_q = sphere2piecePlane(rot_map_q, nside=nside)
-            blocks_cont_conv_q = piecePlane2blocks(plane_cont_conv_q, nside=nside)
-            block_q = blocks_cont_conv_q['block_11']*mask_bl
-            if np.max(block_q)<manual: 
-                test_number += 1
         
     for i in range(len(freqs)):
         map_sky = sky.get_emission(freqs[i] * u.GHz)
@@ -239,10 +202,10 @@ def add_noise2maps(coverage,noise_raw,cont):
     return map_out
     
 def freq_cont_noise_conv_maps(nside,freqs,beams,coverage,sens,lks,aks,out_freq_i,lmax,lmin,Cls,
-                              dust_model,sync_model,mask_bl,custom,manual):
+                              dust_model,sync_model,custom):
     
     cmb_maps = lensed_cmb_from_spectra(Cls,nside)
-    foreg_maps = freq_foreg_maps(nside,freqs,dust_model,sync_model,mask_bl,custom,manual)
+    foreg_maps = freq_foreg_maps(nside,freqs,dust_model,sync_model,custom)
     
     freq_cont_conv_maps_qu = []
     
@@ -351,10 +314,10 @@ def freq_cont_noise_conv_maps_YP(nside,freqs,beams,coverage,sens,lks,aks,out_fre
     return freq_cont_conv_maps_qu, maps_cmb_conv_qu
 
 def freq_cont_noise_conv_maps_test(nside,freqs,beams,coverage,sens,lks,aks,out_freq_i,lmax,lmin,Cls,
-                              dust_model,sync_model,mask_bl,custom,manual):
+                              dust_model,sync_model,custom):
     
     cmb_maps = lensed_cmb_from_spectra(Cls,nside)
-    foreg_maps = freq_foreg_maps_test(nside,freqs,dust_model,sync_model,mask_bl,custom,manual)
+    foreg_maps = freq_foreg_maps_test(nside,freqs,dust_model,sync_model,custom)
     
     freq_cont_conv_maps_qu = []
     
@@ -518,25 +481,25 @@ def block_reduction(block,tools,CMB):
     if not CMB:
         smaller_block = block[:,:,fila_min:fila_max,col_min:col_max]
         target_shape = (targ_size, targ_size)
-        pad_filas = target_shape[0] - smaller_block.shape[2]
-        pad_columnas = target_shape[1] - smaller_block.shape[3]
+        pad_rows = target_shape[0] - smaller_block.shape[2]
+        pad_cols = target_shape[1] - smaller_block.shape[3]
         pad_width = (
         (0, 0),
         (0, 0),  # no se rellena en dim 0
-        (0, pad_filas),  # rellenar solo abajo en dim 1
-        (0, pad_columnas)  # rellenar solo a la derecha en dim 2
+        (0, pad_rows),   # pad only at the bottom along axis 1
+        (0, pad_cols)    # pad only on the right along axis 2
         )
         #print(block.shape)
         block_filled = np.pad(smaller_block, pad_width, mode='constant', constant_values=0)
     if CMB:
         smaller_block = block[:,fila_min:fila_max,col_min:col_max]
         target_shape = (targ_size, targ_size)
-        pad_filas = target_shape[0] - smaller_block.shape[1]
-        pad_columnas = target_shape[1] - smaller_block.shape[2]
+        pad_rows = target_shape[0] - smaller_block.shape[1]
+        pad_cols = target_shape[1] - smaller_block.shape[2]
         pad_width = (
         (0, 0),  # no se rellena en dim 0
-        (0, pad_filas),  # rellenar solo abajo en dim 1
-        (0, pad_columnas)  # rellenar solo a la derecha en dim 2
+        (0, pad_rows),   # pad only at the bottom along axis 1
+        (0, pad_cols)    # pad only on the right along axis 2
         )
         #print(block.shape)
         block_filled = np.pad(smaller_block, pad_width, mode='constant', constant_values=0)
@@ -551,26 +514,16 @@ def block_upgrade(block,tools,nside):
     orig_block[:,fila_min:fila_max,col_min:col_max] = small_block
     return orig_block
 
-def block_mask(coverage, block_num='block_11'):
-    nside = hp.npix2nside(len(coverage))
-    plane = sphere2piecePlane(coverage, nside=nside)
-    blocks = piecePlane2blocks(plane, nside=nside)
-    block = blocks['block_11']
-    block[block==hp.UNSEEN] = 0
-    block[block!=0] = 1
-    return block
-
 def sets_generator(num_train,num_valid,nside,freqs,out_freq_i,beams,sens,lks,aks,coverage,tools,
-                   dust_model,sync_model,Cls,lmax,lmin,Train,Valid,custom_foreg,manual):
+                   dust_model,sync_model,Cls,lmax,lmin,Train,Valid,custom_foreg):
     folder_name = dust_model + sync_model
     if not os.path.exists(folder_name):
         os.makedirs(folder_name)
-    mask_bl = block_mask(coverage)
     if Train:
         os.chdir(folder_name)
         for i in tqdm(range(num_train)):
             cont_maps = freq_cont_noise_conv_maps(nside,freqs,beams,coverage,sens,lks,aks,out_freq_i,
-                                                  lmax,lmin,Cls,dust_model,sync_model,mask_bl,custom_foreg,manual)
+                                                  lmax,lmin,Cls,dust_model,sync_model,custom_foreg)
             freq_cont_conv_block_qu, block_cmb_conv_qu = maps2blocks(cont_maps,nside,freqs)
             
             freq_cont_conv_block_qu = block_reduction(freq_cont_conv_block_qu,tools,CMB=False)
@@ -589,7 +542,7 @@ def sets_generator(num_train,num_valid,nside,freqs,out_freq_i,beams,sens,lks,aks
         os.chdir(folder_name)
         for i in tqdm(range(num_valid)):
             cont_maps = freq_cont_noise_conv_maps(nside,freqs,beams,coverage,sens,lks,aks,out_freq_i,
-                                                  lmax,lmin,Cls,dust_model,sync_model,mask_bl,custom_foreg,manual)
+                                                  lmax,lmin,Cls,dust_model,sync_model,custom_foreg)
             freq_cont_conv_block_qu, block_cmb_conv_qu = maps2blocks(cont_maps,nside,freqs)
             
             freq_cont_conv_block_qu = block_reduction(freq_cont_conv_block_qu,tools,CMB=False)
@@ -649,13 +602,19 @@ def sets_generator_YP(num_train,num_valid,nside,freqs,out_freq_i,beams,sens,lks,
 
 
 def frequency_blocks_test(nside,freqs,out_freq_i,beams,sens,lks,aks,coverage,tools,dust_model,
-                          sync_model,lmax,lmin,Cls,custom_foreg,manual):
-    mask_bl = block_mask(coverage)
+                          sync_model,lmax,lmin,Cls,custom_foreg):
     cont_maps = freq_cont_noise_conv_maps_test(nside,freqs,beams,coverage,sens,lks,aks,out_freq_i,
-                                          lmax,lmin,Cls,dust_model,sync_model,mask_bl,custom_foreg,manual)
-    beams_I = beams[0]*np.ones_like(beams)
-    cont_maps_I = freq_cont_noise_conv_maps_test(nside,freqs,beams_I,coverage,sens,lks,aks,out_freq_i,
-                                          lmax,lmin,Cls,dust_model,sync_model,mask_bl,custom_foreg,manual)
+                                          lmax,lmin,Cls,dust_model,sync_model,custom_foreg)
+    # beams_I: common 25.5' beam for the ILC maps, excluding the 30/40 GHz bands (Sec. III.B of the paper).
+    # NOTE: freqs/sens/lks/aks must be trimmed to the same 6 elements as beams_I, otherwise
+    # the inner loop (which uses len(freqs)) runs past the end of beams_I and fails at i=out_freq_i.
+    beams_I = beams[2]*np.ones(6)
+    freqs_I = freqs[2:]
+    sens_I = sens[2:]
+    lks_I = lks[2:]
+    aks_I = aks[2:]
+    cont_maps_I = freq_cont_noise_conv_maps_test(nside,freqs_I,beams_I,coverage,sens_I,lks_I,aks_I,out_freq_i-2,
+                                          lmax,lmin,Cls,dust_model,sync_model,custom_foreg)
     freq_cont_conv_block_qu, block_cmb_conv_qu = maps2blocks(cont_maps,nside,freqs)
     
     freq_cont_conv_block_qu = block_reduction(freq_cont_conv_block_qu,tools,CMB=False)
@@ -671,8 +630,15 @@ def frequency_blocks_test(nside,freqs,out_freq_i,beams,sens,lks,aks,coverage,too
 def frequency_blocks_test_YP(nside,freqs,out_freq_i,beams,sens,lks,aks,coverage,tools,lmax,lmin,Cls,data_dir,index):
     cont_maps = freq_cont_noise_conv_maps_YP_test(nside,freqs,beams,coverage,sens,lks,aks,out_freq_i,
                                           index,data_dir,lmax,lmin,Cls)
-    beams_I = beams[0]*np.ones_like(beams)
-    cont_maps_I = freq_cont_noise_conv_maps_YP_test(nside,freqs,beams_I,coverage,sens,lks,aks,out_freq_i,
+    # same fix as in frequency_blocks_test: [2:] gives 6 elements (85,95,145,155,220,270),
+    # [2:-1] gave only 5 and silently dropped 270 GHz from the ILC maps (no error was raised, because
+    # 5 indices entran perfecto en un beams_I de 6 -- por eso no se notaba).
+    beams_I = beams[2]*np.ones(6)
+    freqs_I = freqs[2:]
+    sens_I = sens[2:]
+    lks_I = lks[2:]
+    aks_I = aks[2:]
+    cont_maps_I = freq_cont_noise_conv_maps_YP_test(nside,freqs_I,beams_I,coverage,sens_I,lks_I,aks_I,out_freq_i-2,
                                           index,data_dir,lmax,lmin,Cls)
     freq_cont_conv_block_qu, block_cmb_conv_qu = maps2blocks(cont_maps,nside,freqs)
     

@@ -25,7 +25,7 @@ from simulation import params,Cls_gen,coverage_map,reduct_tools_from_coverage,se
 '''Simulation parameters
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 '''
-nside = 128
+nside = 256
 freqs = np.array([30,40,85,95,145,155,220,270])
 beams = np.array([72.8,72.8,25.5,22.7,25.5,22.7,13,13])/60
 sens  = np.array([3.74,4.73,0.93,0.82,1.25,1.34,3.48,8.08])
@@ -33,11 +33,10 @@ lks   = np.array([60,60,60,60,65,65,65,65])
 aks   = np.array([-2.2,-2.2,-2.2,-2.2,-3.1,-3.1,-3.1,-3.1])
 out_freq_i = 6
 dust_model = 'd1'
-sync_model = 's2'
+sync_model = 's1'
 custom = False
-manual = 50
-num_train = 10
-num_valid = 5
+num_train = 1000
+num_valid = 300
 random.seed(7)
 r = 0
 rad_std = 6
@@ -50,14 +49,15 @@ lmax = 3 * nside - 1
 lmin = int(np.pi / np.radians(rad_max))
 ap = 0.5
 nlb = 12
-data_dir ='/n/holylabs/LABS/protopapas_lab/Users/lgomez/rep/LR/256/FYP/noiseless/'  #'/home/lgomez/cNNbP_rep/LR/FYP/noiseless/' 
-YP = False
+data_dir ='/n/holylabs/LABS/protopapas_lab/Users/lgomez/cNNbP_rep/YP/FYP/noiseless/'  #'/home/lgomez/cNNbP_rep/LR/FYP/noiseless/' 
+YP = True
 '''Import the cosmological parameters from -simulation.py- and compute the Cls dictionary.
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 '''
 pars = params()
 Cls, ell = Cls_gen(pars, r, lmax)
 coverage = coverage_map(nside,cent_vec,rad_std,rad_max,rad_num,max_hit)
+coverage[coverage!=hp.UNSEEN] = 1
 tools = reduct_tools_from_coverage(coverage)
 '''Generate the train and valid test
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -67,7 +67,7 @@ if YP:
                    data_dir,Cls,lmax,lmin,Train=True,Valid=True)
 if not YP:
     sets_generator(num_train,num_valid,nside,freqs,out_freq_i,beams,sens,lks,aks,coverage,tools,
-                   dust_model,sync_model,Cls,lmax,lmin,Train=True,Valid=True,custom_foreg=custom,manual=manual)
+                   dust_model,sync_model,Cls,lmax,lmin,Train=True,Valid=True,custom_foreg=custom)
 '''Generate the dictionary to save the simulation parameters
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 '''
@@ -84,7 +84,6 @@ sim_params = {
     'dust': dust_model,
     'sync': sync_model,
     'custom_foreg': custom,
-    'manual:foreg': manual,
     'num_train': num_train,
     'num_valid': num_valid,
     'r': r,
@@ -100,8 +99,8 @@ sim_params = {
     'lmin': lmin,
     'data_dir': data_dir,
     'YP': YP}
-with open('sim_params.pkl', 'wb') as archivo:
-    pickle.dump(sim_params, archivo)
+with open('sim_params.pkl', 'wb') as fh:
+    pickle.dump(sim_params, fh)
 '''%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 '''
 
